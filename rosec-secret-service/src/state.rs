@@ -802,6 +802,21 @@ impl ServiceState {
 
         let prompt_path = prompt_path.to_string();
         let provider_id_str = provider_id.to_string();
+
+        // A provider whose password field is optional (the sops store: the
+        // YubiKey is the credential and the text field only confirms) must not
+        // open a prompt at all. An SSH_ASKPASS child or a rosec-prompt dialog
+        // would either hang (the daemon has no tty) or reject the empty answer,
+        // and `provider.unlock` ignores the value anyway. Return an empty
+        // password and let run_provider_prompt call the provider directly; the
+        // age plugin then performs the YubiKey operation.
+        if let Some(provider) = self.provider_by_id(provider_id)
+            && !provider.password_field().required
+        {
+            tracing::debug!(%provider_id, "provider needs no password; skipping prompt");
+            return Ok(Zeroizing::new(String::new()));
+        }
+
         if let Ok(askpass) = std::env::var("SSH_ASKPASS")
             && !askpass.is_empty()
         {
